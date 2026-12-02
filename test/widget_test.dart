@@ -1,30 +1,33 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:prever/controles/controle_acessibilidade.dart';
 import 'package:prever/main.dart';
+import 'package:prever/telas/tela_principal.dart';
+import 'package:provider/provider.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('MyApp configura a tela principal e o tema de acessibilidade', (
+    tester,
+  ) async {
+    final acessibilidade = AccessibilityController();
+    late MaterialApp app;
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: acessibilidade,
+        child: Builder(
+          builder: (context) {
+            app = const MyApp().build(context) as MaterialApp;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    expect(app.home, isA<TelaPrincipal>());
+    expect(app.theme?.scaffoldBackgroundColor, acessibilidade.fundo);
 
-    // Verify that our counter has incremented
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    acessibilidade.dispose();
   });
 }

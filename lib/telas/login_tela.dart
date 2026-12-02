@@ -1,4 +1,5 @@
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:prever/telas/formatadores/background_abs_code.dart';
@@ -32,6 +33,29 @@ class _SLoginState extends State<SLogin> {
     _EmailController.dispose();
     _SenhaController.dispose();
     super.dispose();
+  }
+
+  Future<void> _entrarComGoogle() async {
+    if (_estaCarregando) return;
+    setState(() => _estaCarregando = true);
+    try {
+      final abriu = await Supabase.instance.client.auth.signInWithOAuth(
+        OAuthProvider.google,
+        redirectTo: kIsWeb ? Uri.base.origin : 'com.prever.app://login-callback',
+      );
+      if (!abriu && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Não foi possível abrir o login Google.')),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Falha ao iniciar o login Google. Tente novamente.')),
+      );
+    } finally {
+      if (mounted) setState(() => _estaCarregando = false);
+    }
   }
 
   Future<void> Login() async {
@@ -228,6 +252,11 @@ class _SLoginState extends State<SLogin> {
                                         'Acessar',
                                         style: TextStyle(color: Colors.white),
                                       ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _estaCarregando ? null : _entrarComGoogle,
+                                icon: Image.asset('gfx/png/icons/google_logo.png', width: 20, height: 20),
+                                label: const Text('Entrar com Google'),
                               ),
                             ],
                           ),

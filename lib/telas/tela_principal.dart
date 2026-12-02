@@ -225,6 +225,10 @@ class _TelaPrincipalState extends State<TelaPrincipal>
             // ====================================================================
 
             if (data.session != null) {
+              if (data.event == AuthChangeEvent.signedIn &&
+                  (_currentIndex == 5 || _currentIndex == 7)) {
+                changePage(0);
+              }
 
               // Evita ficar consultando o perfil desnecessariamente
               // em eventos como tokenRefreshed.
