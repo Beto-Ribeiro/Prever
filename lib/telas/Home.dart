@@ -68,7 +68,7 @@ class _Home_State extends State<Home> {
         .maybeSingle();
     final cpfCompleto = data?['cid_cpf']?.toString() ?? '';
     final cpfLimpo = cpfCompleto.replaceAll(RegExp(r'[^0-9]'), '');
-    if (cpfLimpo.length != 11) {
+    if (cpfLimpo.length < 3) {
       return 'CPF indisponível no cadastro.';
     }
     if (!cpfLimpo.startsWith(cpfDigitado)) {
