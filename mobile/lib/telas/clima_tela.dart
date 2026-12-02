@@ -1,12 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
-import 'package:http/http.dart' as http;
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 import 'exportador_import.dart';
 import 'clima_detalhe_tela.dart';
 import 'icone_clima.dart';
 import '../controles/controle_acessibilidade.dart';
+import '../services/google_weather_service.dart';
 
 class _EntradaCacheClima {
   final Map<String, dynamic> dados;
@@ -28,13 +27,18 @@ class ClimaTela extends StatefulWidget {
 
 class _ClimaTelaState extends State<ClimaTela> {
   final TextEditingController cidadeController = TextEditingController();
+  final GoogleWeatherService _weatherService = GoogleWeatherService();
   final List<Map<String, dynamic>> historicoClima = [];
 
   static final Map<String, _EntradaCacheClima> _cacheClima = {};
   static const Duration _ttlCache = Duration(minutes: 5);
   static const Duration _timeoutRede = Duration(seconds: 12);
 
-  String get apiKey => dotenv.env['OPENWEATHER_API_KEY'] ?? '';
+  String get apiKey {
+    final weatherKey = dotenv.env['GOOGLE_WEATHER_API_KEY']?.trim() ?? '';
+    if (weatherKey.isNotEmpty) return weatherKey;
+    return (dotenv.env['GOOGLE_MAPS_API_KEY'] ?? '').trim();
+  }
 
   bool _carregandoLocalizacao = false;
   bool _carregandoBusca = false;
@@ -51,12 +55,27 @@ class _ClimaTelaState extends State<ClimaTela> {
     super.dispose();
   }
 
+  Map<String, dynamic> _paraMapaRegistro(ClimaResultado r) {
+    return {
+      'cidade': r.cidade,
+      'temperatura': r.temperatura,
+      'descricao': r.descricao,
+      'id': r.tipoCondicao,
+      'icone': r.icone,
+      'previsao': r.previsaoHoraria,
+      'sensacaoTermica': r.sensacaoTermica,
+      'umidade': r.umidade,
+      'vento': r.vento,
+      'chanceChuva': r.chanceChuva,
+    };
+  }
+
   Future<void> buscarClima() async {
     final cidadeBusca = cidadeController.text.trim();
     if (cidadeBusca.isEmpty || _carregandoBusca) return;
     if (apiKey.isEmpty) {
       _mostrarErro(
-        'Chave da API de clima (OPENWEATHER_API_KEY) não configurada.',
+        'Chave da API de clima (GOOGLE_WEATHER_API_KEY) não configurada.',
       );
       return;
     }
@@ -71,30 +90,14 @@ class _ClimaTelaState extends State<ClimaTela> {
     setState(() => _carregandoBusca = true);
 
     try {
-      final url =
-          'https://api.openweathermap.org/data/2.5/weather?q=${Uri.encodeComponent(cidadeBusca)}&appid=$apiKey&units=metric&lang=pt_br';
-
-      // Executa clima atual e previsão horária em paralelo para reduzir latência pela metade.
-      final resultados = await Future.wait<dynamic>([
-        http.get(Uri.parse(url)).timeout(_timeoutRede),
-        _buscarPrevisaoHoraria(cidadeNome: cidadeBusca),
-      ]);
+      final resultado = await _weatherService
+          .buscarPorCidade(cidadeBusca, apiKey: apiKey)
+          .timeout(_timeoutRede);
 
       if (!mounted) return;
 
-      final response = resultados[0] as http.Response;
-      final previsao = resultados[1] as List<Map<String, String>>;
-
-      if (response.statusCode == 200) {
-        final dados = jsonDecode(response.body) as Map<String, dynamic>;
-        final registro = {
-          'cidade': dados['name']?.toString() ?? cidadeBusca,
-          'temperatura': '${(dados['main']['temp'] as num).round()}°',
-          'descricao': dados['weather'][0]['description']?.toString() ?? '',
-          'id': dados['weather'][0]['id']?.toString() ?? '',
-          'icone': dados['weather'][0]['icon'] as String? ?? '',
-          'previsao': previsao,
-        };
+      if (resultado != null) {
+        final registro = _paraMapaRegistro(resultado);
         _cacheClima[chaveCache] = _EntradaCacheClima(
           registro,
           DateTime.now().add(_ttlCache),
@@ -114,7 +117,7 @@ class _ClimaTelaState extends State<ClimaTela> {
     } catch (_) {
       if (mounted) {
         _mostrarErro(
-          'Sem conexão para consultar o clima. Verifique sua internet.',
+          'Erro ao consultar o clima. Verifique sua conexão ou chave da API.',
         );
       }
     } finally {
@@ -128,7 +131,7 @@ class _ClimaTelaState extends State<ClimaTela> {
     if (apiKey.isEmpty || _carregandoLocalizacao) {
       if (apiKey.isEmpty) {
         _mostrarErro(
-          'Chave da API de clima (OPENWEATHER_API_KEY) não configurada.',
+          'Chave da API de clima (GOOGLE_WEATHER_API_KEY) não configurada.',
         );
       }
       return;
@@ -174,105 +177,35 @@ class _ClimaTelaState extends State<ClimaTela> {
         return;
       }
 
-      final url =
-          'https://api.openweathermap.org/data/2.5/weather?lat=${position.latitude}&lon=${position.longitude}&appid=$apiKey&units=metric&lang=pt_br';
-
-      final resultados = await Future.wait<dynamic>([
-        http.get(Uri.parse(url)).timeout(_timeoutRede),
-        _buscarPrevisaoHoraria(
-          lat: position.latitude,
-          lon: position.longitude,
-        ),
-      ]);
+      final resultado = await _weatherService
+          .buscarPorCoordenadas(
+            lat: position.latitude,
+            lon: position.longitude,
+            apiKey: apiKey,
+          )
+          .timeout(_timeoutRede);
 
       if (!mounted) return;
 
-      final response = resultados[0] as http.Response;
-      final previsao = resultados[1] as List<Map<String, String>>;
-
-      if (response.statusCode == 200) {
-        final dados = jsonDecode(response.body) as Map<String, dynamic>;
-        cidadeController.clear();
-        final registro = {
-          'cidade': dados['name']?.toString() ?? '',
-          'temperatura': '${(dados['main']['temp'] as num).round()}°',
-          'descricao': dados['weather'][0]['description']?.toString() ?? '',
-          'id': dados['weather'][0]['id']?.toString() ?? '',
-          'icone': dados['weather'][0]['icon'] as String? ?? '',
-          'previsao': previsao,
-        };
-        _cacheClima[chaveCache] = _EntradaCacheClima(
-          registro,
-          DateTime.now().add(_ttlCache),
-        );
-        _inserirMapaResultado(registro);
-      } else {
-        _mostrarErro('Erro ao buscar clima da localização');
+      cidadeController.clear();
+      final registro = _paraMapaRegistro(resultado);
+      _cacheClima[chaveCache] = _EntradaCacheClima(
+        registro,
+        DateTime.now().add(_ttlCache),
+      );
+      _inserirMapaResultado(registro);
+    } on TimeoutException {
+      if (mounted) {
+        _mostrarErro('Tempo esgotado ao consultar o clima da localização.');
       }
     } catch (_) {
       if (mounted) {
-        _mostrarErro('Erro ao obter a localização');
+        _mostrarErro('Erro ao obter clima da localização');
       }
     } finally {
       if (mounted) {
         setState(() => _carregandoLocalizacao = false);
       }
-    }
-  }
-
-  Future<List<Map<String, String>>> _buscarPrevisaoHoraria({
-    double? lat,
-    double? lon,
-    String? cidadeNome,
-  }) async {
-    try {
-      final String url;
-      if (lat != null && lon != null) {
-        url =
-            'https://api.openweathermap.org/data/2.5/forecast?lat=$lat&lon=$lon&appid=$apiKey&units=metric&lang=pt_br';
-      } else if (cidadeNome != null) {
-        url =
-            'https://api.openweathermap.org/data/2.5/forecast?q=${Uri.encodeComponent(cidadeNome)}&appid=$apiKey&units=metric&lang=pt_br';
-      } else {
-        return [];
-      }
-
-      final response = await http.get(Uri.parse(url)).timeout(_timeoutRede);
-      if (response.statusCode != 200) return [];
-
-      final dados = jsonDecode(response.body);
-      final int timezoneOffset = dados['city']?['timezone'] ?? 0;
-      final DateTime agoraLocal = DateTime.now().toUtc().add(
-        Duration(seconds: timezoneOffset),
-      );
-
-      final List<dynamic> lista = dados['list'] ?? [];
-      final List<Map<String, String>> previsao = [];
-
-      for (final item in lista) {
-        final int dt = item['dt'];
-        final DateTime horaItemLocal = DateTime.fromMillisecondsSinceEpoch(
-          dt * 1000,
-          isUtc: true,
-        ).add(Duration(seconds: timezoneOffset));
-
-        if (horaItemLocal.isAfter(agoraLocal)) {
-          final condicao = item['weather'][0];
-          previsao.add({
-            'hora': '${horaItemLocal.hour.toString().padLeft(2, '0')}h',
-            'temperatura': '${(item['main']['temp'] as num).round()}°',
-            'descricao': condicao['description'] ?? '',
-            'id': condicao['id']?.toString() ?? '',
-            'icone': condicao['icon'] as String? ?? '',
-          });
-        }
-
-        if (previsao.length >= 4) break;
-      }
-
-      return previsao;
-    } catch (_) {
-      return [];
     }
   }
 
@@ -338,6 +271,10 @@ class _ClimaTelaState extends State<ClimaTela> {
           idAtual: resultado['id'] as String?,
           iconeAtual: resultado['icone'] as String?,
           previsaoHoraria: previsao.isNotEmpty ? previsao : null,
+          sensacaoTermica: resultado['sensacaoTermica'] as String?,
+          umidade: resultado['umidade'] as String?,
+          vento: resultado['vento'] as String?,
+          chanceChuva: resultado['chanceChuva'] as String?,
           onChangePage: widget.onChangePage,
         ),
       ),

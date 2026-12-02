@@ -9,16 +9,22 @@ class ClimaDetalheTela extends StatelessWidget {
   final String temperatura;
   final String descricao;
 
-  // Código da condição climática atual (campo "id" da API OpenWeatherMap)
-  // e código do ícone (ex: "01d", "10n"), usados para escolher o ícone certo.
+  // Tipo da condição climática atual (campo "type" da Google Weather API,
+  // ex: "CLEAR", "RAIN", ou código numérico legado) e período ("d"/"n").
   final String? idAtual;
   final String? iconeAtual;
 
   // Previsão por hora. Cada item pode conter:
-  // {"hora": "15h", "temperatura": "20°", "descricao": "céu limpo",
-  //  "id": "800", "icone": "01d"}
+  // {"hora": "15h", "temperatura": "20°", "descricao": "Céu limpo",
+  //  "id": "CLEAR", "icone": "d"}
   // Opcional: se não for passada, mostra um exemplo (mock) só para visualização do layout.
   final List<Map<String, String>>? previsaoHoraria;
+
+  // Métricas extras retornadas pela Google Weather API.
+  final String? sensacaoTermica;
+  final String? umidade;
+  final String? vento;
+  final String? chanceChuva;
 
   // Opcional: repassado de quem abriu esta tela, usado pelo ícone de perfil
   // para trocar de página (mesmo comportamento do ContainerPerfilSuperior).
@@ -32,6 +38,10 @@ class ClimaDetalheTela extends StatelessWidget {
     this.idAtual,
     this.iconeAtual,
     this.previsaoHoraria,
+    this.sensacaoTermica,
+    this.umidade,
+    this.vento,
+    this.chanceChuva,
     this.onChangePage,
   });
 
@@ -152,7 +162,7 @@ class ClimaDetalheTela extends StatelessWidget {
 
             SizedBox(height: 20),
 
-            // Seção inferior curva com a previsão por hora
+            // Seção inferior curva com métricas extras e previsão por hora
             Expanded(
               child: ClipPath(
                 clipper: _TopoCurvoClipper(),
@@ -160,31 +170,119 @@ class ClimaDetalheTela extends StatelessWidget {
                   width: double.infinity,
                   color: acessibilidade.corSecundaria,
                   padding: EdgeInsets.fromLTRB(18, 40, 18, 20),
-                  child: Column(
-                    children: [
-                      SizedBox(height: 20),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: previsao.map((item) {
-                          return _CardHora(
-                            hora: item["hora"] ?? "",
-                            temperatura: item["temperatura"] ?? "",
-                            icone: iconeParaClima(
-                              icone: item["icone"],
-                              id: item["id"],
-                              descricao: item["descricao"],
-                            ),
-                            cor: acessibilidade.corPrimaria,
-                          );
-                        }).toList(),
-                      ),
-                    ],
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        if (_temExtras) ...[
+                          SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              if (sensacaoTermica != null &&
+                                  sensacaoTermica!.isNotEmpty)
+                                _ChipMetrica(
+                                  icone: Icons.thermostat_outlined,
+                                  rotulo: 'Sensação',
+                                  valor: sensacaoTermica!,
+                                  cor: acessibilidade.corPrimaria,
+                                ),
+                              if (umidade != null && umidade!.isNotEmpty)
+                                _ChipMetrica(
+                                  icone: Icons.water_drop_outlined,
+                                  rotulo: 'Umidade',
+                                  valor: umidade!,
+                                  cor: acessibilidade.corPrimaria,
+                                ),
+                              if (vento != null && vento!.isNotEmpty)
+                                _ChipMetrica(
+                                  icone: Icons.air,
+                                  rotulo: 'Vento',
+                                  valor: vento!,
+                                  cor: acessibilidade.corPrimaria,
+                                ),
+                              if (chanceChuva != null &&
+                                  chanceChuva!.isNotEmpty)
+                                _ChipMetrica(
+                                  icone: Icons.umbrella_outlined,
+                                  rotulo: 'Chuva',
+                                  valor: chanceChuva!,
+                                  cor: acessibilidade.corPrimaria,
+                                ),
+                            ],
+                          ),
+                        ],
+                        SizedBox(height: 18),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: previsao.map((item) {
+                            return _CardHora(
+                              hora: item["hora"] ?? "",
+                              temperatura: item["temperatura"] ?? "",
+                              icone: iconeParaClima(
+                                icone: item["icone"],
+                                id: item["id"],
+                                descricao: item["descricao"],
+                              ),
+                              cor: acessibilidade.corPrimaria,
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  bool get _temExtras =>
+      (sensacaoTermica != null && sensacaoTermica!.isNotEmpty) ||
+      (umidade != null && umidade!.isNotEmpty) ||
+      (vento != null && vento!.isNotEmpty) ||
+      (chanceChuva != null && chanceChuva!.isNotEmpty);
+}
+
+class _ChipMetrica extends StatelessWidget {
+  final IconData icone;
+  final String rotulo;
+  final String valor;
+  final Color cor;
+
+  const _ChipMetrica({
+    required this.icone,
+    required this.rotulo,
+    required this.valor,
+    required this.cor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icone, size: 15, color: cor),
+          SizedBox(width: 4),
+          Text(
+            '$rotulo: $valor',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: cor,
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -382,7 +382,8 @@ Todas as credenciais são injetadas via variáveis de ambiente. Consulte [`.env.
 | `VITE_DEV_BYPASS_ADMIN` | `/web` | Não | `false` por padrão. Habilita visão admin apenas quando `VITE_DEV_BYPASS_AUTH=true` |
 | `SUPABASE_URL` | `/mobile` | Sim | URL da API do projeto Supabase para o app Flutter |
 | `SUPABASE_ANON_KEY` | `/mobile` | Sim | Chave pública anônima do Supabase para o app Flutter |
-| `OPENWEATHER_API_KEY` | `/mobile` | Sim | Chave da API OpenWeatherMap para consulta de clima atual e previsão horária |
+| `OPENWEATHER_API_KEY` | `/mobile` | Não | Legado (substituído por `GOOGLE_WEATHER_API_KEY`) |
+| `GOOGLE_WEATHER_API_KEY` | `/mobile` | Sim | Chave da Google Maps Platform Weather API para consulta de clima atual e previsão horária |
 | `GOOGLE_MAPS_API_KEY` | `/mobile` | Sim | Chave do SDK Google Maps para Android (`manifestPlaceholders`) e iOS |
 | `FIREBASE_WEB_API_KEY` | `/mobile` | Sim* | Chave Firebase para inicialização do SDK `firebase_ai` (Web) |
 | `FIREBASE_ANDROID_API_KEY` | `/mobile` | Sim* | Chave Firebase para inicialização do SDK `firebase_ai` (Android) |
@@ -518,7 +519,7 @@ As seguintes práticas de segurança (alinhadas ao **OWASP Top 10**) estão impl
 | Sintoma / Problema | Causa Provável | Solução |
 | :--- | :--- | :--- |
 | **Painel Web exibe erro ao iniciar: *"Não foi possível iniciar o sistema"*** | Variáveis `VITE_SUPABASE_URL` ou `VITE_SUPABASE_ANON_KEY` ausentes em `web/.env`. | Copie `web/.env.example` para `web/.env` e preencha a URL e Anon Key do Supabase. |
-| **Clima no App Mobile exibe *"Chave da API de clima não configurada"*** | Variável `OPENWEATHER_API_KEY` vazia em `mobile/.env`. | Adicione uma chave válida da API OpenWeatherMap em `mobile/.env` e reinicie o app. |
+| **Clima no App Mobile exibe *"Chave da API de clima não configurada"*** | Variável `GOOGLE_WEATHER_API_KEY` (ou fallback `GOOGLE_MAPS_API_KEY`) vazia em `mobile/.env`. | Adicione uma chave válida da Google Maps Platform Weather API em `mobile/.env` e reinicie o app. |
 | **Mapa Android fica em branco no App Mobile** | `GOOGLE_MAPS_API_KEY` não foi injetada no Gradle. | Defina `GOOGLE_MAPS_API_KEY` nas variáveis de ambiente ou em `mobile/android/local.properties`. |
 | **Falha no teste `nimbo-context.test.js` ao rodar `node --test` diretamente** | O mock de módulos ES no Node 20/22/24 requer a flag experimental. | Utilize `npm test` dentro de `/web` (que já inclui `--experimental-test-module-mocks`). |
 | **Assistente Nimbo no Web retorna indisponibilidade temporária** | Edge Function `smdn-ai` não publicada ou secret `GEMINI_API_KEY` ausente no Supabase. | Configure `supabase secrets set GEMINI_API_KEY=...` e faça deploy da função `smdn-ai`. |

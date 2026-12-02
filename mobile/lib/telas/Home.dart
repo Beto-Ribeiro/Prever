@@ -70,19 +70,10 @@ class _Home_State extends State<Home> {
     super.dispose();
   }
 
-  Future<void> ValidarCPF() async {
-    final textoDigitado = _SOSvalidateController.text.trim();
-    final String cpfDigitadoLimpo = textoDigitado.replaceAll(
-      RegExp(r'[^0-9]'),
-      '',
-    );
-
+  Future<String?> _validarCpf(String textoEntrada, String userId) async {
+    final textoDigitado = textoEntrada.trim();
+    final cpfDigitadoLimpo = textoDigitado.replaceAll(RegExp(r'[^0-9]'), '');
     final currentUser = supabase.auth.currentUser;
-    final userId = currentUser?.id;
-
-    if (userId == null) {
-      return;
-    }
 
     final data = await supabase
         .from('Cidadao')
@@ -93,110 +84,59 @@ class _Home_State extends State<Home> {
     final String cpfCompleto = (data?['cid_cpf'] ?? '').toString();
     final String cpfLimpo = cpfCompleto.replaceAll(RegExp(r'[^0-9]'), '');
 
-    final emailPrefixo = (currentUser?.email ?? '').trim().toLowerCase();
-    final bool identidadeValida = cpfLimpo.isNotEmpty
-        ? (cpfDigitadoLimpo.isNotEmpty &&
-              (cpfLimpo == cpfDigitadoLimpo ||
-                  (cpfDigitadoLimpo.length == 3 &&
-                      cpfLimpo.startsWith(cpfDigitadoLimpo))))
-        : (textoDigitado.length >= 3 &&
-              emailPrefixo.startsWith(
-                textoDigitado.substring(0, 3).toLowerCase(),
-              ));
-
-    if (identidadeValida) {
-      if (!mounted) return;
-      setState(() {
-        _sosEnviando = true;
-      });
-
-      Navigator.pop(context);
-      _SOSvalidateController.clear();
-
-      if (!mounted) return;
-
-      try {
-        // Garante vínculo em Cidadao antes do insert de SOS (ex.: conta Google OAuth).
-        if (data == null) {
-          try {
-            await supabase.from('Cidadao').insert({'cid_id': userId});
-          } catch (_) {}
-        }
-
-        final Position posicao =
-            await Geolocator.getCurrentPosition(
-              locationSettings: const LocationSettings(
-                accuracy: LocationAccuracy.high,
-              ),
-            ).timeout(
-              const Duration(seconds: 12),
-            );
-
-        if (!mounted) return;
-
-        final String pontoGeografico =
-            'POINT(${posicao.longitude} ${posicao.latitude})';
-
-        await Criar_SOS(
-          context,
-          usuarioId: userId,
-          localizacao: pontoGeografico,
-          data: DateTime.now().toIso8601String(),
-          origem: 'SOS',
-        );
-
-        if (mounted) {
-          setState(() {
-            _sosEnviado = true;
-            _sosEnviando = false;
-          });
-        }
-      } catch (e) {
-        debugPrint('Erro ao obter localização para SOS: $e');
-        if (mounted) {
-          setState(() {
-            _sosEnviando = false;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Não foi possível obter sua localização para enviar o SOS. Verifique o GPS.',
-              ),
-            ),
-          );
-        }
+    if (cpfLimpo.length >= 3) {
+      if (cpfDigitadoLimpo.length < 3) {
+        return 'Digite os três primeiros dígitos do CPF.';
       }
-    } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            cpfLimpo.isNotEmpty
-                ? 'CPF inválido. Confira os três primeiros dígitos informados.'
-                : 'Confirme com os 3 primeiros caracteres do seu e-mail cadastrado.',
-          ),
-        ),
-      );
+      final bool confere =
+          cpfLimpo == cpfDigitadoLimpo ||
+          (cpfDigitadoLimpo.length == 3 &&
+              cpfLimpo.startsWith(cpfDigitadoLimpo));
+      if (!confere) {
+        return 'Os dígitos não conferem com o CPF cadastrado.';
+      }
+      return null;
     }
+
+    // Fallback para contas sem CPF cadastrado (ex.: Login com Google OAuth).
+    final emailPrefixo = (currentUser?.email ?? '').trim().toLowerCase();
+    if (textoDigitado.length < 3 ||
+        !emailPrefixo.startsWith(textoDigitado.substring(0, 3).toLowerCase())) {
+      return 'Confirme com os 3 primeiros caracteres do seu e-mail cadastrado.';
+    }
+
+    if (data == null) {
+      try {
+        await supabase.from('Cidadao').insert({'cid_id': userId});
+      } catch (_) {}
+    }
+
+    return null;
   }
 
-  void ValidacaoIdentidade(BuildContext context) {
-    showDialog(
+  Future<void> ValidacaoIdentidade(BuildContext context) async {
+    _SOSvalidateController.clear();
+    String? erroCpf;
+    bool validando = false;
+
+    final usuarioId = await showDialog<String>(
       context: context,
       barrierColor: Colors.black54,
       barrierDismissible: false,
-      builder: (context) {
-        return Center(
+      builder: (context) => StatefulBuilder(
+        builder: (context, atualizarDialogo) => Center(
           child: Material(
             color: Colors.transparent,
             child: Container(
               padding: EdgeInsets.fromLTRB(20, 0, 20, 25),
               width: 350,
-              height: 300,
+              constraints: const BoxConstraints(minHeight: 300),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Row(
@@ -262,17 +202,24 @@ class _Home_State extends State<Home> {
                   ),
                   SizedBox(
                     width: 200,
-                    height: 50,
                     child: TextField(
                       textAlign: TextAlign.center,
                       textAlignVertical: TextAlignVertical.center,
                       controller: _SOSvalidateController,
                       maxLength: 14,
                       maxLines: 1,
+                      enabled: !validando,
+                      onChanged: (_) {
+                        if (erroCpf != null) {
+                          atualizarDialogo(() => erroCpf = null);
+                        }
+                      },
                       decoration: InputDecoration(
                         border: OutlineInputBorder(),
                         contentPadding: EdgeInsets.zero,
                         hintText: 'CPF...',
+                        errorText: erroCpf,
+                        errorMaxLines: 3,
                       ),
                     ),
                   ),
@@ -284,13 +231,45 @@ class _Home_State extends State<Home> {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.red[900],
                         ),
-                        onPressed: () async {
-                          try {
-                            await ValidarCPF();
-                          } catch (e) {
-                            debugPrint('Falha ao enviar SOS: $e');
-                          }
-                        },
+                        onPressed: validando
+                            ? null
+                            : () async {
+                                if (validando) return;
+                                final userId = supabase.auth.currentUser?.id;
+                                if (userId == null) {
+                                  atualizarDialogo(
+                                    () => erroCpf =
+                                        'Entre na sua conta para enviar o SOS.',
+                                  );
+                                  return;
+                                }
+                                atualizarDialogo(() {
+                                  validando = true;
+                                  erroCpf = null;
+                                });
+                                String? erro;
+                                try {
+                                  erro = await _validarCpf(
+                                    _SOSvalidateController.text,
+                                    userId,
+                                  );
+                                } catch (_) {
+                                  erro =
+                                      'Não foi possível consultar o CPF. Tente novamente.';
+                                }
+                                if (!context.mounted ||
+                                    ModalRoute.of(context)?.isCurrent != true) {
+                                  return;
+                                }
+                                if (erro == null) {
+                                  Navigator.pop(context, userId);
+                                  return;
+                                }
+                                atualizarDialogo(() {
+                                  validando = false;
+                                  erroCpf = erro;
+                                });
+                              },
                         child: Text(
                           "Enviar",
                           style: TextStyle(
@@ -305,9 +284,63 @@ class _Home_State extends State<Home> {
               ),
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
+
+    if (!mounted || usuarioId == null || _sosEnviando || _sosEnviado) return;
+
+    setState(() {
+      _sosEnviando = true;
+    });
+    _SOSvalidateController.clear();
+
+    try {
+      final Position posicao =
+          await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+            ),
+          ).timeout(
+            const Duration(seconds: 12),
+          );
+
+      if (!mounted) return;
+
+      final String pontoGeografico =
+          'POINT(${posicao.longitude} ${posicao.latitude})';
+
+      await Criar_SOS(
+        this.context,
+        usuarioId: usuarioId,
+        localizacao: pontoGeografico,
+        data: DateTime.now().toIso8601String(),
+        origem: 'SOS',
+      );
+
+      if (mounted) {
+        setState(() {
+          _sosEnviado = true;
+        });
+      }
+    } catch (e) {
+      debugPrint('Erro ao obter localização para SOS: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(this.context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível obter sua localização para enviar o SOS. Verifique o GPS.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _sosEnviando = false;
+        });
+      }
+    }
   }
 
   @override
